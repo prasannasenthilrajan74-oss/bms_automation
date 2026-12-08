@@ -1,7 +1,12 @@
 import { Router } from "express";
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
-import { PLATFORMS, PLATFORM_BASE_URLS, PLATFORM_DISPLAY_NAMES } from "@showwatch/shared";
+import {
+  PLATFORMS,
+  PLATFORM_BASE_URLS,
+  PLATFORM_DISPLAY_NAMES,
+  getKnownTheatresForCity,
+} from "@showwatch/shared";
 import type { ApiEnv } from "../config/env.js";
 import {
   getPlatformCapabilities,
@@ -31,6 +36,12 @@ export function createPlatformsRouter(prisma: PrismaClient, env: ApiEnv) {
 
   router.get("/capabilities", (_req, res) => {
     res.json({ capabilities: getPlatformCapabilities(env) });
+  });
+
+  router.get("/theatres", (req, res) => {
+    const city = String(req.query.city || "Chennai");
+    const theatres = getKnownTheatresForCity(city);
+    res.json({ city, theatres });
   });
 
   router.get("/status", async (_req, res, next) => {

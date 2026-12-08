@@ -9,8 +9,8 @@ import {
   type PlatformCapability,
 } from "@showwatch/shared";
 import {
+  cachedFetchWithRateLimit,
   detectAntiBotOrCaptchaHtml,
-  fetchWithTimeout,
   matchesFormat,
   matchesLanguage,
   matchesMovieTitle,
@@ -339,6 +339,7 @@ export class DistrictAdapter implements MonitoringAdapter {
     private readonly options: {
       timeoutMs: number;
       userAgent: string;
+      onBeforeNetworkFetch?: () => Promise<void>;
     }
   ) {}
 
@@ -379,10 +380,12 @@ export class DistrictAdapter implements MonitoringAdapter {
 
     const now = Date.now();
     if (!cachedSitemapLocs || now - cachedSitemapLocs.fetchedAt > SITEMAP_CACHE_TTL_MS) {
-      const sitemapRes = await fetchWithTimeout(
+      const sitemapRes = await cachedFetchWithRateLimit(
         DISTRICT_SITEMAP_URL,
         this.options.timeoutMs,
-        this.options.userAgent
+        this.options.userAgent,
+        this.options.onBeforeNetworkFetch,
+        SITEMAP_CACHE_TTL_MS
       );
       if (sitemapRes.status !== 200) {
         throw new Error(`District sitemap fetch failed with HTTP ${sitemapRes.status}`);
@@ -418,10 +421,11 @@ export class DistrictAdapter implements MonitoringAdapter {
         };
       }
 
-      const resp = await fetchWithTimeout(
+      const resp = await cachedFetchWithRateLimit(
         pageUrl,
         this.options.timeoutMs,
-        this.options.userAgent
+        this.options.userAgent,
+        this.options.onBeforeNetworkFetch
       );
       const responseTimeMs = Date.now() - start;
 

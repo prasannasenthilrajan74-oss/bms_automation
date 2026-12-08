@@ -272,3 +272,60 @@ export async function fetchWithTimeout(
     clearTimeout(timer);
   }
 }
+
+interface CachedFetchEntry {
+  fetchedAt: number;
+  response: { status: number; body: string; finalUrl: string };
+}
+
+const HTTP_CACHE_TTL_MS = 60_000;
+const httpResponseCache = new Map<string, CachedFetchEntry>();
+const inFlightFetches = new Map<
+  string,
+  Promise<{ status: number; body: string; finalUrl: string }>
+>();
+
+export function clearHttpFetchCache(): void {
+  httpResponseCache.clear();
+  inFlightFetches.clear();
+}
+
+export async function cachedFetchWithRateLimit(
+  url: string,
+  timeoutMs: number,
+  userAgent: string,
+  onBeforeNetworkFetch?: () => Promise<void>,
+  ttlMs: number = HTTP_CACHE_TTL_MS
+): Promise<{ status: number; body: string; finalUrl: string; fromCache: boolean }> {
+  const now = Date.now();
+  const cached = httpResponseCache.get(url);
+  if (cached && now - cached.fetchedAt < ttlMs) {
+    return { ...cached.response, fromCache: true };
+  }
+
+  const existingPromise = inFlightFetches.get(url);
+  if (existingPromise) {
+    const res = await existingPromise;
+    return { ...res, fromCache: true };
+  }
+
+  const promise = (async () => {
+    if (onBeforeNetworkFetch) {
+      await onBeforeNetworkFetch();
+    }
+    const res = await fetchWithTimeout(url, timeoutMs, userAgent);
+    if (res.status >= 200 && res.status < 300) {
+      httpResponseCache.set(url, { fetchedAt: Date.now(), response: res });
+    }
+    return res;
+  })();
+
+  inFlightFetches.set(url, promise);
+  try {
+    const res = await promise;
+    return { ...res, fromCache: false };
+  } finally {
+    inFlightFetches.delete(url);
+  }
+}
+

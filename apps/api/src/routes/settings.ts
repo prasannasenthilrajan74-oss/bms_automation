@@ -23,7 +23,7 @@ export function createSettingsRouter(
           data: {
             id: "default",
             alertEmail: env.ALERT_EMAIL || env.OWNER_EMAIL || "alerts@example.com",
-            defaultCity: "Bengaluru",
+            defaultCity: "Chennai",
             defaultIntervalSeconds: env.DEFAULT_CHECK_INTERVAL_SECONDS,
             emailNotificationsEnabled: true,
             stopAfterFirstAlertDefault: false,
@@ -93,7 +93,7 @@ export function createSettingsRouter(
               env.ALERT_EMAIL ??
               env.OWNER_EMAIL ??
               "alerts@example.com",
-            defaultCity: body.defaultCity ?? "Bengaluru",
+            defaultCity: body.defaultCity ?? "Chennai",
             defaultIntervalSeconds:
               body.defaultIntervalSeconds ?? env.DEFAULT_CHECK_INTERVAL_SECONDS,
             emailNotificationsEnabled: body.emailNotificationsEnabled ?? true,

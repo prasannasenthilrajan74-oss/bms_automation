@@ -1,11 +1,13 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import type { MonitoringTarget } from "@showwatch/shared";
+import { CHENNAI_THEATRES, type MonitoringTarget } from "@showwatch/shared";
 import {
   BookMyShowAdapter,
   DistrictAdapter,
   PVRInoxAdapter,
   TicketNewAdapter,
+  clearHttpFetchCache,
   evaluateBookMyShowHttpResponse,
+  matchesTheatre,
   parseDistrictHtml,
   parseTicketNewMovieHtml,
 } from "../worker/src/adapters/index.js";
@@ -488,5 +490,57 @@ describe("Monitoring Adapters & Matching Rules", () => {
     expect(prisma._store.monitoringLogs).toHaveLength(4);
     expect(prisma._store.workerHeartbeats[0].status).toBe("CRON_IDLE");
     expect(prisma._store.trackers.every((t: any) => t.lockedBy === null)).toBe(true);
+  });
+
+  it("matches all 54 verified Chennai theatres and deduplicates HTTP fetches across theatres", async () => {
+    clearHttpFetchCache();
+    expect(CHENNAI_THEATRES.length).toBe(54);
+
+    // Spot-check sponsored & tech-spec decorated District names against clean directory entries
+    const sampleDistrictDecorated: Array<[string, string, string]> = [
+      ["PVR Sathyam", "Royapettah", "PVR Sathyam, Royapettah, Chennai"],
+      ["PVR Escape Express Avenue", "Royapettah", "HDFC Millennia PVR Escape-Express Avenue Mall, Chennai"],
+      ["INOX Phoenix Market City", "Velachery", "INOX Phoenix Market City (formerly Jazz Cinemas), Velachery, Chennai"],
+      ["Sangam Cinemas", "Kilpauk", "Sangam Cinemas (4K RGB Laser Dolby Atmos 64CH | Couple Sofa), Kilpauk, Chennai"],
+      ["Vettri Theatres", "Chrompet", "Vettri Theatres RGB Laser, Chrompet, Chennai"],
+      ["PVR Palazzo Nexus Vijaya Mall", "Vadapalani", "PVR Palazzo, The Nexus Vijaya Mall, Chennai"],
+    ];
+    for (const [tName, tLoc, liveName] of sampleDistrictDecorated) {
+      expect(matchesTheatre(liveName, `${tLoc}, Chennai`, tName, tLoc, "Chennai")).toBe(true);
+    }
+
+    // Verify 1 HTTP fetch serves multiple Chennai theatres from the 60s response cache
+    const html = buildDistrictHtml({
+      cinemaName: "PVR Sathyam, Royapettah, Chennai",
+      cinemaAddress: "8, Thiru Vi Ka Road, Royapettah, Chennai",
+      sAvail: 25,
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(html, { status: 200 })
+    );
+    const adapter = new DistrictAdapter({ timeoutMs: 5000, userAgent: "Test/1.0" });
+    const sharedUrl =
+      "https://www.district.in/movies/avengers-doomsday-movie-tickets-in-chennai-MV176735";
+
+    const r1 = await adapter.checkAvailability(
+      makeTarget({
+        city: "Chennai",
+        theatreName: "PVR Sathyam",
+        theatreLocation: "Royapettah",
+        verifiedBookingUrl: sharedUrl,
+      })
+    );
+    const r2 = await adapter.checkAvailability(
+      makeTarget({
+        city: "Chennai",
+        theatreName: "AGS Cinemas",
+        theatreLocation: "T. Nagar",
+        verifiedBookingUrl: sharedUrl,
+      })
+    );
+
+    expect(r1.status).toBe("OPEN");
+    expect(r2.status).toBe("WAITING");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

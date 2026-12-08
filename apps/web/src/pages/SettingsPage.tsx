@@ -11,7 +11,7 @@ export function SettingsPage() {
   });
 
   const [alertEmail, setAlertEmail] = useState("");
-  const [defaultCity, setDefaultCity] = useState("Bengaluru");
+  const [defaultCity, setDefaultCity] = useState("Chennai");
   const [defaultIntervalSeconds, setDefaultIntervalSeconds] = useState(120);
   const [emailNotificationsEnabled, setEmailNotificationsEnabled] =
     useState(true);

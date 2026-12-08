@@ -9,8 +9,8 @@ import {
   type PlatformCapability,
 } from "@showwatch/shared";
 import {
+  cachedFetchWithRateLimit,
   detectAntiBotOrCaptchaHtml,
-  fetchWithTimeout,
   matchesFormat,
   matchesLanguage,
   matchesMovieTitle,
@@ -58,9 +58,11 @@ interface TicketNewSessionBucket {
   meta?: {
     movies?: TicketNewMovieMeta[];
     cinemas?: TicketNewCinemaMeta[];
+    cinema?: TicketNewCinemaMeta;
+    isPVRCinemaRemoved?: boolean;
   };
   pageData?: {
-    sessions?: Record<string, TicketNewSession[]>;
+    sessions?: Record<string, TicketNewSession[]> | TicketNewSession[];
   };
 }
 
@@ -133,6 +135,7 @@ export function parseTicketNewMovieHtml(
         initialState?: {
           movies?: {
             movieSessions?: Record<string, TicketNewSessionBucket>;
+            cinemaSessions?: Record<string, TicketNewSessionBucket>;
           };
         };
       };
@@ -157,9 +160,13 @@ export function parseTicketNewMovieHtml(
     };
   }
 
-  const movieSessions =
-    parsed?.props?.pageProps?.initialState?.movies?.movieSessions ?? {};
-  const buckets = Object.values(movieSessions);
+  const moviesState = parsed?.props?.pageProps?.initialState?.movies;
+  const movieSessions = moviesState?.movieSessions ?? {};
+  const cinemaSessionsMap = moviesState?.cinemaSessions ?? {};
+  const buckets = [
+    ...Object.values(movieSessions),
+    ...Object.values(cinemaSessionsMap),
+  ];
 
   if (buckets.length === 0) {
     return {
@@ -202,7 +209,9 @@ export function parseTicketNewMovieHtml(
       }
     }
 
-    const cinemas = bucket.meta?.cinemas ?? [];
+    const cinemas = bucket.meta?.cinema
+      ? [bucket.meta.cinema]
+      : bucket.meta?.cinemas ?? [];
     const matchingCinemas = cinemas.filter((c) =>
       matchesTheatre(
         c.name ?? "",
@@ -213,7 +222,7 @@ export function parseTicketNewMovieHtml(
       )
     );
 
-    const sessionsByCinema = bucket.pageData?.sessions ?? {};
+    const rawSessions = bucket.pageData?.sessions;
 
     for (const cinema of matchingCinemas) {
       matchedTheatreName = cinema.name;
@@ -221,7 +230,9 @@ export function parseTicketNewMovieHtml(
         resolvedTheatreId = String(cinema.id);
       }
 
-      const cinemaSessions = sessionsByCinema[String(cinema.id ?? "")] ?? [];
+      const cinemaSessions: TicketNewSession[] = Array.isArray(rawSessions)
+        ? rawSessions
+        : rawSessions?.[String(cinema.id ?? "")] ?? [];
       for (const session of cinemaSessions) {
         const metaMovie = session.mid ? movieById.get(session.mid) : undefined;
         if (matchingMovies.length > 0 && session.mid && !metaMovie) {
@@ -306,6 +317,7 @@ export class TicketNewAdapter implements MonitoringAdapter {
     private readonly options: {
       timeoutMs: number;
       userAgent: string;
+      onBeforeNetworkFetch?: () => Promise<void>;
     }
   ) {}
 
@@ -317,12 +329,12 @@ export class TicketNewAdapter implements MonitoringAdapter {
       supportLevel: "SUPPORTED",
       method: "Public SSR HTML (__NEXT_DATA__) Movie & Cinema Pages",
       summary:
-        "Fetches public TicketNew city movie listings and movie detail SSR payloads.",
+        "Fetches public TicketNew city movie listings, movie detail, and cinema SSR payloads.",
       limitations: [
-        "City slug must correspond to TicketNew's city path (e.g. bengaluru, mumbai, chennai).",
+        "City slug must correspond to TicketNew's city path (e.g. chennai, bengaluru, mumbai).",
       ],
       configured: true,
-      rateLimitPerMinute: 12,
+      rateLimitPerMinute: 20,
     };
   }
 
@@ -342,10 +354,11 @@ export class TicketNewAdapter implements MonitoringAdapter {
 
     const citySlug = slugifyCity(target.city);
     const cityUrl = `${PLATFORM_BASE_URLS.TICKETNEW}/movies/${citySlug}`;
-    const cityResp = await fetchWithTimeout(
+    const cityResp = await cachedFetchWithRateLimit(
       cityUrl,
       this.options.timeoutMs,
-      this.options.userAgent
+      this.options.userAgent,
+      this.options.onBeforeNetworkFetch
     );
     if (cityResp.status >= 400) {
       throw new Error(`TicketNew city page returned HTTP ${cityResp.status}`);
@@ -360,11 +373,12 @@ export class TicketNewAdapter implements MonitoringAdapter {
 
   async checkAvailability(target: MonitoringTarget): Promise<AvailabilityResult> {
     const start = Date.now();
-    const cityFallbackUrl = `${PLATFORM_BASE_URLS.TICKETNEW}/movies/${slugifyCity(target.city)}`;
+    const citySlug = slugifyCity(target.city);
+    const cityFallbackUrl = `${PLATFORM_BASE_URLS.TICKETNEW}/movies/${citySlug}`;
 
     try {
       const pageUrl = await this.resolveMoviePageUrl(target);
-      if (!pageUrl) {
+      if (!pageUrl && !target.platformTheatreId) {
         return {
           platform: "TICKETNEW",
           status: "WAITING",
@@ -378,49 +392,102 @@ export class TicketNewAdapter implements MonitoringAdapter {
         };
       }
 
-      const resp = await fetchWithTimeout(
-        pageUrl,
+      if (pageUrl) {
+        const resp = await cachedFetchWithRateLimit(
+          pageUrl,
+          this.options.timeoutMs,
+          this.options.userAgent,
+          this.options.onBeforeNetworkFetch
+        );
+        const responseTimeMs = Date.now() - start;
+
+        const antiBot = detectAntiBotOrCaptchaHtml(resp.status, resp.body);
+        if (antiBot.blocked) {
+          return {
+            platform: "TICKETNEW",
+            status: "ERROR",
+            supported: true,
+            supportLevel: "SUPPORTED",
+            bookingUrl: pageUrl,
+            isDeepLink: true,
+            matchedShowtimes: [],
+            evidenceReference: "ticketnew_access_restricted",
+            errorMessage: antiBot.reason,
+            responseTimeMs,
+            isTemporaryError: true,
+            rateLimited: antiBot.rateLimited,
+          };
+        }
+
+        if (resp.status >= 400) {
+          return {
+            platform: "TICKETNEW",
+            status: "ERROR",
+            supported: true,
+            supportLevel: "SUPPORTED",
+            bookingUrl: pageUrl,
+            isDeepLink: true,
+            matchedShowtimes: [],
+            evidenceReference: `ticketnew_http_${resp.status}`,
+            errorMessage: `TicketNew returned HTTP ${resp.status}`,
+            responseTimeMs,
+            isTemporaryError: resp.status >= 500 || resp.status === 429,
+            rateLimited: resp.status === 429,
+          };
+        }
+
+        const primaryRes = parseTicketNewMovieHtml(
+          resp.body,
+          target,
+          pageUrl,
+          responseTimeMs
+        );
+        if (
+          primaryRes.status === "OPEN" ||
+          primaryRes.matchedTheatreName ||
+          !target.platformTheatreId ||
+          target.verifiedBookingUrl
+        ) {
+          return primaryRes;
+        }
+      }
+
+      // Per-cinema fallback when movie detail SSR defaulted to another city and platformTheatreId is known
+      const cinemaUrl = `${PLATFORM_BASE_URLS.TICKETNEW}/movies/${citySlug}/cinema-c/${target.platformTheatreId}`;
+      const cinemaResp = await cachedFetchWithRateLimit(
+        cinemaUrl,
         this.options.timeoutMs,
-        this.options.userAgent
+        this.options.userAgent,
+        this.options.onBeforeNetworkFetch
       );
       const responseTimeMs = Date.now() - start;
-
-      const antiBot = detectAntiBotOrCaptchaHtml(resp.status, resp.body);
-      if (antiBot.blocked) {
+      const cinemaAntiBot = detectAntiBotOrCaptchaHtml(
+        cinemaResp.status,
+        cinemaResp.body
+      );
+      if (cinemaAntiBot.blocked || cinemaResp.status >= 400) {
         return {
           platform: "TICKETNEW",
           status: "ERROR",
           supported: true,
           supportLevel: "SUPPORTED",
-          bookingUrl: pageUrl,
+          bookingUrl: cinemaUrl,
           isDeepLink: true,
           matchedShowtimes: [],
-          evidenceReference: "ticketnew_access_restricted",
-          errorMessage: antiBot.reason,
+          evidenceReference: `ticketnew_cinema_http_${cinemaResp.status}`,
+          errorMessage: cinemaAntiBot.reason ?? `HTTP ${cinemaResp.status}`,
           responseTimeMs,
           isTemporaryError: true,
-          rateLimited: antiBot.rateLimited,
+          rateLimited: cinemaAntiBot.rateLimited || cinemaResp.status === 429,
         };
       }
 
-      if (resp.status >= 400) {
-        return {
-          platform: "TICKETNEW",
-          status: "ERROR",
-          supported: true,
-          supportLevel: "SUPPORTED",
-          bookingUrl: pageUrl,
-          isDeepLink: true,
-          matchedShowtimes: [],
-          evidenceReference: `ticketnew_http_${resp.status}`,
-          errorMessage: `TicketNew returned HTTP ${resp.status}`,
-          responseTimeMs,
-          isTemporaryError: resp.status >= 500 || resp.status === 429,
-          rateLimited: resp.status === 429,
-        };
-      }
-
-      return parseTicketNewMovieHtml(resp.body, target, pageUrl, responseTimeMs);
+      return parseTicketNewMovieHtml(
+        cinemaResp.body,
+        target,
+        cinemaUrl,
+        responseTimeMs
+      );
     } catch (err) {
       return {
         platform: "TICKETNEW",

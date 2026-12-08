@@ -223,6 +223,7 @@ export const theatreInputSchema = z.object({
   theatreName: z.string().trim().min(2).max(200),
   theatreLocation: z.string().trim().max(200).optional().nullable(),
   city: z.string().trim().min(2).max(100).optional(),
+  platformTheatreId: z.string().trim().max(100).optional().nullable(),
   platformUrls: z
     .object({
       BOOKMYSHOW: z.string().trim().url().max(1000).optional().or(z.literal("")),
@@ -251,7 +252,7 @@ export const createTrackerSchema = z
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional()
       .nullable(),
-    theatres: z.array(theatreInputSchema).min(1).max(15),
+    theatres: z.array(theatreInputSchema).min(1).max(150),
     platforms: z.array(z.enum(PLATFORMS)).min(1).max(4),
     enabled: z.boolean().optional().default(true),
     checkIntervalSeconds: z.number().int().min(60).max(86400).optional().default(120),
@@ -297,7 +298,7 @@ export const updateTrackerSchema = z.object({
   stopAfterTargetDate: z.boolean().optional(),
   stopAfterFirstAlert: z.boolean().optional(),
   platforms: z.array(z.enum(PLATFORMS)).min(1).max(4).optional(),
-  theatres: z.array(theatreInputSchema).min(1).max(15).optional(),
+  theatres: z.array(theatreInputSchema).min(1).max(150).optional(),
 });
 
 export const updateSettingsSchema = z.object({

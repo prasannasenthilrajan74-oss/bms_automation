@@ -141,6 +141,7 @@ export class TrackerService {
               trackerId: tracker.id,
               theatreId: theatre.id,
               platform,
+              platformTheatreId: tInput.platformTheatreId || null,
               verifiedBookingUrl,
               mappingStatus,
               lastStatus:
@@ -252,6 +253,7 @@ export class TrackerService {
                   trackerId: id,
                   theatreId: theatre.id,
                   platform,
+                  platformTheatreId: tInput.platformTheatreId || null,
                   verifiedBookingUrl,
                   mappingStatus,
                   lastStatus:

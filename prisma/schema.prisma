@@ -78,7 +78,7 @@ model Session {
 model AppSettings {
   id                         String   @id @default("default")
   alertEmail                 String
-  defaultCity                String   @default("Bengaluru")
+  defaultCity                String   @default("Chennai")
   defaultIntervalSeconds     Int      @default(120)
   emailNotificationsEnabled  Boolean  @default(true)
   stopAfterFirstAlertDefault Boolean  @default(false)

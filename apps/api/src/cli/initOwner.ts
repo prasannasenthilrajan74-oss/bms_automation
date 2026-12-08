@@ -38,7 +38,7 @@ async function main() {
     create: {
       id: "default",
       alertEmail: env.ALERT_EMAIL || email,
-      defaultCity: "Bengaluru",
+      defaultCity: "Chennai",
       defaultIntervalSeconds: env.DEFAULT_CHECK_INTERVAL_SECONDS,
       emailNotificationsEnabled: true,
       stopAfterFirstAlertDefault: false,

@@ -1,12 +1,14 @@
 import type { MonitoringAdapter, Platform } from "@showwatch/shared";
 import type { WorkerEnv } from "../config/env.js";
+import type { PlatformRateLimiter } from "../rateLimit/platformLimiter.js";
 import { BookMyShowAdapter } from "./bookmyshow.js";
 import { PVRInoxAdapter } from "./pvrinox.js";
 import { DistrictAdapter } from "./district.js";
 import { TicketNewAdapter } from "./ticketnew.js";
 
 export function createAdapterRegistry(
-  env: WorkerEnv
+  env: WorkerEnv,
+  rateLimiter?: PlatformRateLimiter
 ): Record<Platform, MonitoringAdapter> {
   return {
     BOOKMYSHOW: new BookMyShowAdapter({
@@ -23,10 +25,16 @@ export function createAdapterRegistry(
     DISTRICT: new DistrictAdapter({
       timeoutMs: env.HTTP_TIMEOUT_MS,
       userAgent: env.SCRAPER_USER_AGENT,
+      onBeforeNetworkFetch: rateLimiter
+        ? () => rateLimiter.waitForSlot("DISTRICT")
+        : undefined,
     }),
     TICKETNEW: new TicketNewAdapter({
       timeoutMs: env.HTTP_TIMEOUT_MS,
       userAgent: env.SCRAPER_USER_AGENT,
+      onBeforeNetworkFetch: rateLimiter
+        ? () => rateLimiter.waitForSlot("TICKETNEW")
+        : undefined,
     }),
   };
 }

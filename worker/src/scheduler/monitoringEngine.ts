@@ -302,62 +302,64 @@ export class MonitoringEngine {
         ? toIsoDateOnly(tracker.dateRangeEnd)
         : null;
 
-      await Promise.allSettled(
-        targetsToCheck.map(async (pt) => {
-          if (pt.backoffUntil && pt.backoffUntil.getTime() > Date.now()) {
-            return;
-          }
+      const CHUNK_SIZE = 4;
+      for (let i = 0; i < targetsToCheck.length; i += CHUNK_SIZE) {
+        const chunk = targetsToCheck.slice(i, i + CHUNK_SIZE);
+        await Promise.allSettled(
+          chunk.map(async (pt) => {
+            if (pt.backoffUntil && pt.backoffUntil.getTime() > Date.now()) {
+              return;
+            }
 
-          const adapter = this.adapters[pt.platform];
-          if (!adapter) return;
+            const adapter = this.adapters[pt.platform];
+            if (!adapter) return;
 
-          await this.rateLimiter.waitForSlot(pt.platform);
+            const monitoringTarget: MonitoringTarget = {
+              trackerId: tracker.id,
+              theatreId: pt.theatreId,
+              movieTitle: tracker.movieTitle,
+              city: pt.theatre.city || tracker.city,
+              language: tracker.language,
+              format: tracker.format,
+              targetDate: targetDateIso,
+              dateRangeStart: dateRangeStartIso,
+              dateRangeEnd: dateRangeEndIso,
+              theatreName: pt.theatre.theatreName,
+              theatreLocation: pt.theatre.theatreLocation,
+              platformMovieId: pt.platformMovieId,
+              platformTheatreId: pt.platformTheatreId,
+              verifiedBookingUrl: pt.verifiedBookingUrl,
+            };
 
-          const monitoringTarget: MonitoringTarget = {
-            trackerId: tracker.id,
-            theatreId: pt.theatreId,
-            movieTitle: tracker.movieTitle,
-            city: pt.theatre.city || tracker.city,
-            language: tracker.language,
-            format: tracker.format,
-            targetDate: targetDateIso,
-            dateRangeStart: dateRangeStartIso,
-            dateRangeEnd: dateRangeEndIso,
-            theatreName: pt.theatre.theatreName,
-            theatreLocation: pt.theatre.theatreLocation,
-            platformMovieId: pt.platformMovieId,
-            platformTheatreId: pt.platformTheatreId,
-            verifiedBookingUrl: pt.verifiedBookingUrl,
-          };
-
-          const result = await adapter.checkAvailability(monitoringTarget);
-          await this.processor.recordAndProcess(
-            {
-              tracker: {
-                id: tracker.id,
-                movieTitle: tracker.movieTitle,
-                city: tracker.city,
-                language: tracker.language,
-                format: tracker.format,
-                targetDate: tracker.targetDate,
-                stopAfterFirstAlert: tracker.stopAfterFirstAlert,
+            const result = await adapter.checkAvailability(monitoringTarget);
+            await this.processor.recordAndProcess(
+              {
+                tracker: {
+                  id: tracker.id,
+                  movieTitle: tracker.movieTitle,
+                  city: tracker.city,
+                  language: tracker.language,
+                  format: tracker.format,
+                  targetDate: tracker.targetDate,
+                  stopAfterFirstAlert: tracker.stopAfterFirstAlert,
+                },
+                theatre: {
+                  id: pt.theatre.id,
+                  theatreName: pt.theatre.theatreName,
+                },
+                platformTarget: {
+                  id: pt.id,
+                  platform: pt.platform,
+                  lastStatus: pt.lastStatus,
+                  consecutiveFailures: pt.consecutiveFailures,
+                },
+                target: monitoringTarget,
               },
-              theatre: {
-                id: pt.theatre.id,
-                theatreName: pt.theatre.theatreName,
-              },
-              platformTarget: {
-                id: pt.id,
-                platform: pt.platform,
-                lastStatus: pt.lastStatus,
-                consecutiveFailures: pt.consecutiveFailures,
-              },
-              target: monitoringTarget,
-            },
-            result
-          );
-        })
-      );
+              result
+            );
+          })
+        );
+      }
 
       // Re-fetch updated statuses and compute nextCheckAt
       const refreshed = await this.prisma.tracker.findUnique({

@@ -18,13 +18,13 @@ async function main() {
   await prisma.$connect();
   logWorkerInfo("worker_db_connected");
 
-  const adapters = createAdapterRegistry(workerEnv);
   const rateLimiter = new PlatformRateLimiter({
-    BOOKMYSHOW: adapters.BOOKMYSHOW.getCapability().rateLimitPerMinute,
-    PVR_INOX: adapters.PVR_INOX.getCapability().rateLimitPerMinute,
-    DISTRICT: adapters.DISTRICT.getCapability().rateLimitPerMinute,
-    TICKETNEW: adapters.TICKETNEW.getCapability().rateLimitPerMinute,
+    BOOKMYSHOW: 4,
+    PVR_INOX: 6,
+    DISTRICT: 12,
+    TICKETNEW: 20,
   });
+  const adapters = createAdapterRegistry(workerEnv, rateLimiter);
 
   const transport = workerEnv.RESEND_API_KEY?.trim()
     ? new ResendEmailTransport(workerEnv.RESEND_API_KEY.trim())

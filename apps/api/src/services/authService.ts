@@ -46,7 +46,7 @@ export class AuthService {
             this.env.ALERT_EMAIL ||
             this.env.OWNER_EMAIL ||
             "alerts@example.com",
-          defaultCity: "Bengaluru",
+          defaultCity: "Chennai",
           defaultIntervalSeconds: this.env.DEFAULT_CHECK_INTERVAL_SECONDS,
           emailNotificationsEnabled: true,
           stopAfterFirstAlertDefault: false,

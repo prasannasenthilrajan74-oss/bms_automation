@@ -3,6 +3,7 @@ import type {
   Platform,
   PlatformCapability,
   PlatformSupportLevel,
+  TheatreDirectoryEntry,
   TrackerLifecycleStatus,
 } from "@showwatch/shared";
 
@@ -247,6 +248,10 @@ export const api = {
   platforms: {
     capabilities: () =>
       apiFetch<{ capabilities: PlatformCapability[] }>("/api/platforms/capabilities"),
+    theatres: (city: string) =>
+      apiFetch<{ city: string; theatres: TheatreDirectoryEntry[] }>(
+        `/api/platforms/theatres?city=${encodeURIComponent(city)}`
+      ),
     status: () =>
       apiFetch<{ platforms: PlatformStatusItem[] }>("/api/platforms/status"),
     validateUrl: (platform: Platform, url: string) =>

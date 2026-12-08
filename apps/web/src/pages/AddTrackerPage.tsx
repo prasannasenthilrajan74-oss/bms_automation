@@ -3,16 +3,20 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  Building2,
   CheckCircle2,
   Link2,
   Plus,
   Save,
+  Search,
   Trash2,
 } from "lucide-react";
 import {
   PLATFORMS,
   PLATFORM_DISPLAY_NAMES,
+  getKnownTheatresForCity,
   type Platform,
+  type TheatreDirectoryEntry,
 } from "@showwatch/shared";
 import { api, ApiError } from "@/services/api";
 import { SupportBadge } from "@/components/StatusBadge";
@@ -20,15 +24,16 @@ import { SupportBadge } from "@/components/StatusBadge";
 interface TheatreDraft {
   theatreName: string;
   theatreLocation: string;
+  platformTheatreId?: string | null;
   platformUrls: Partial<Record<Platform, string>>;
 }
 
 const COMMON_CITIES = [
+  "Chennai",
   "Bengaluru",
   "Mumbai",
   "Delhi-NCR",
   "Hyderabad",
-  "Chennai",
   "Pune",
   "Kolkata",
   "Kochi",
@@ -60,7 +65,7 @@ export function AddTrackerPage() {
   });
 
   const [movieTitle, setMovieTitle] = useState("");
-  const [city, setCity] = useState("Bengaluru");
+  const [city, setCity] = useState("Chennai");
   const [language, setLanguage] = useState("");
   const [format, setFormat] = useState("");
   const [targetDate, setTargetDate] = useState(() =>
@@ -72,6 +77,8 @@ export function AddTrackerPage() {
   const [theatres, setTheatres] = useState<TheatreDraft[]>([
     { theatreName: "", theatreLocation: "", platformUrls: {} },
   ]);
+  const [theatreSearch, setTheatreSearch] = useState("");
+  const [showAllManualRows, setShowAllManualRows] = useState(false);
   const [selectedPlatforms, setSelectedPlatforms] = useState<Platform[]>([
     "DISTRICT",
     "TICKETNEW",
@@ -121,14 +128,19 @@ export function AddTrackerPage() {
       setTheatres(
         t.theatres.map((th) => {
           const urls: Partial<Record<Platform, string>> = {};
+          let matchedPlatformTheatreId: string | null = null;
           for (const pt of t.platformTargets) {
             if (pt.theatreId === th.id && pt.verifiedBookingUrl) {
               urls[pt.platform] = pt.verifiedBookingUrl;
+            }
+            if (pt.theatreId === th.id && pt.platformTheatreId && !matchedPlatformTheatreId) {
+              matchedPlatformTheatreId = pt.platformTheatreId;
             }
           }
           return {
             theatreName: th.theatreName,
             theatreLocation: th.theatreLocation ?? "",
+            platformTheatreId: matchedPlatformTheatreId,
             platformUrls: urls,
           };
         })
@@ -189,6 +201,7 @@ export function AddTrackerPage() {
         theatreName: t.theatreName.trim(),
         theatreLocation: t.theatreLocation.trim() || null,
         city: city.trim(),
+        platformTheatreId: t.platformTheatreId || null,
         platformUrls: Object.fromEntries(
           Object.entries(t.platformUrls).filter(
             ([, v]) => typeof v === "string" && v.trim().length > 0
@@ -236,6 +249,86 @@ export function AddTrackerPage() {
   };
 
   const capabilities = capabilitiesQuery.data?.capabilities ?? [];
+  const knownTheatres = getKnownTheatresForCity(city);
+  const filteredDirectory = knownTheatres.filter((entry) => {
+    if (!theatreSearch.trim()) return true;
+    const q = theatreSearch.toLowerCase();
+    return (
+      entry.theatreName.toLowerCase().includes(q) ||
+      entry.theatreLocation.toLowerCase().includes(q) ||
+      entry.chain.toLowerCase().includes(q)
+    );
+  });
+
+  const isDirectorySelected = (entry: TheatreDirectoryEntry) =>
+    theatres.some(
+      (t) =>
+        t.platformTheatreId === entry.id ||
+        (t.theatreName.trim().toLowerCase() === entry.theatreName.toLowerCase() &&
+          t.theatreLocation.trim().toLowerCase() === entry.theatreLocation.toLowerCase())
+    );
+
+  const toggleDirectoryTheatre = (entry: TheatreDirectoryEntry) => {
+    setTheatres((prev) => {
+      const exists = prev.some(
+        (t) =>
+          t.platformTheatreId === entry.id ||
+          (t.theatreName.trim().toLowerCase() === entry.theatreName.toLowerCase() &&
+            t.theatreLocation.trim().toLowerCase() === entry.theatreLocation.toLowerCase())
+      );
+      if (exists) {
+        const remaining = prev.filter(
+          (t) =>
+            t.platformTheatreId !== entry.id &&
+            !(
+              t.theatreName.trim().toLowerCase() === entry.theatreName.toLowerCase() &&
+              t.theatreLocation.trim().toLowerCase() === entry.theatreLocation.toLowerCase()
+            )
+        );
+        return remaining.length > 0
+          ? remaining
+          : [{ theatreName: "", theatreLocation: "", platformUrls: {} }];
+      }
+      const nonEmpty = prev.filter((t) => t.theatreName.trim().length > 0);
+      return [
+        ...nonEmpty,
+        {
+          theatreName: entry.theatreName,
+          theatreLocation: entry.theatreLocation,
+          platformTheatreId: entry.id,
+          platformUrls: {},
+        },
+      ];
+    });
+  };
+
+  const applyDirectoryPreset = (entries: TheatreDirectoryEntry[]) => {
+    setTheatres((prev) => {
+      const directoryIds = new Set(knownTheatres.map((k) => k.id));
+      const customOnly = prev.filter(
+        (t) =>
+          t.theatreName.trim().length > 0 &&
+          (!t.platformTheatreId || !directoryIds.has(t.platformTheatreId)) &&
+          !knownTheatres.some(
+            (k) =>
+              k.theatreName.toLowerCase() === t.theatreName.trim().toLowerCase() &&
+              k.theatreLocation.toLowerCase() === t.theatreLocation.trim().toLowerCase()
+          )
+      );
+      const presetRows: TheatreDraft[] = entries.map((e) => ({
+        theatreName: e.theatreName,
+        theatreLocation: e.theatreLocation,
+        platformTheatreId: e.id,
+        platformUrls: {},
+      }));
+      const merged = [...presetRows, ...customOnly];
+      return merged.length > 0
+        ? merged
+        : [{ theatreName: "", theatreLocation: "", platformUrls: {} }];
+    });
+  };
+
+  const selectedCount = theatres.filter((t) => t.theatreName.trim().length > 0).length;
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -317,7 +410,7 @@ export function AddTrackerPage() {
                 list="common-cities"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                placeholder="Bengaluru"
+                placeholder="Chennai"
                 className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
               />
               <datalist id="common-cities">
@@ -462,136 +555,261 @@ export function AddTrackerPage() {
 
         {/* Theatres */}
         <section className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
               <h2 className="text-sm font-semibold text-white">
-                Target Theatres
+                Target Theatres ({selectedCount} selected)
               </h2>
               <p className="text-xs text-zinc-400">
-                Add one or more specific cinemas. Optionally provide a verified
-                movie page URL from District or TicketNew.
+                Select verified {city || "city"} theatres below or add custom
+                cinemas manually.
               </p>
             </div>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                setShowAllManualRows(true);
                 setTheatres((prev) => [
                   ...prev,
                   { theatreName: "", theatreLocation: "", platformUrls: {} },
-                ])
-              }
+                ]);
+              }}
               className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 transition"
             >
               <Plus className="h-3.5 w-3.5" />
-              Add Theatre
+              Add Custom Theatre
             </button>
           </div>
 
-          <div className="space-y-4">
-            {theatres.map((theatre, idx) => (
-              <div
-                key={idx}
-                className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-zinc-400">
-                    Theatre #{idx + 1}
-                  </span>
-                  {theatres.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTheatres((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="text-rose-400 hover:text-rose-300 text-xs inline-flex items-center gap-1"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Remove
-                    </button>
-                  )}
+          {knownTheatres.length > 0 && (
+            <div className="rounded-xl border border-emerald-500/20 bg-zinc-950/70 p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
+                  <Building2 className="h-4 w-4" />
+                  Verified {city} Theatre Directory ({knownTheatres.length} theatres)
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    required
-                    value={theatre.theatreName}
-                    onChange={(e) =>
-                      setTheatres((prev) =>
-                        prev.map((item, i) =>
-                          i === idx ? { ...item, theatreName: e.target.value } : item
-                        )
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => applyDirectoryPreset(knownTheatres)}
+                    className="px-2.5 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] font-medium transition"
+                  >
+                    Select All ({knownTheatres.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applyDirectoryPreset(
+                        knownTheatres.filter((k) => k.category === "multiplex")
                       )
                     }
-                    placeholder="e.g. PVR Orion Mall, Rajajinagar"
-                    className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-                  />
-                  <input
-                    type="text"
-                    value={theatre.theatreLocation}
-                    onChange={(e) =>
-                      setTheatres((prev) =>
-                        prev.map((item, i) =>
-                          i === idx
-                            ? { ...item, theatreLocation: e.target.value }
-                            : item
-                        )
-                      )
+                    className="px-2.5 py-1 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-[11px] font-medium transition"
+                  >
+                    Multiplexes Only (
+                    {knownTheatres.filter((k) => k.category === "multiplex").length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTheatres([
+                        { theatreName: "", theatreLocation: "", platformUrls: {} },
+                      ])
                     }
-                    placeholder="Location / Area (optional, e.g. Rajajinagar)"
-                    className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-
-                <div className="space-y-2 pt-1">
-                  <div className="text-[11px] font-medium text-zinc-400 flex items-center gap-1">
-                    <Link2 className="h-3 w-3" />
-                    Optional Direct Platform URLs (recommended if movie slug is
-                    non-standard)
-                  </div>
-                  {(["DISTRICT", "TICKETNEW"] as Platform[])
-                    .filter((p) => selectedPlatforms.includes(p))
-                    .map((p) => {
-                      const val = theatre.platformUrls[p] ?? "";
-                      return (
-                        <div key={p} className="flex gap-2">
-                          <input
-                            type="url"
-                            value={val}
-                            onChange={(e) =>
-                              setTheatres((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
-                                    ? {
-                                        ...item,
-                                        platformUrls: {
-                                          ...item.platformUrls,
-                                          [p]: e.target.value,
-                                        },
-                                      }
-                                    : item
-                                )
-                              )
-                            }
-                            placeholder={`https://... (${PLATFORM_DISPLAY_NAMES[p]} movie page URL)`}
-                            className="flex-1 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
-                          />
-                          {val.trim() && (
-                            <button
-                              type="button"
-                              onClick={() => handleInspectUrl(p, val.trim())}
-                              className="px-3 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 text-xs font-medium shrink-0"
-                            >
-                              Validate URL
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
+                    className="px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] font-medium transition"
+                  >
+                    Clear
+                  </button>
                 </div>
               </div>
-            ))}
-          </div>
+
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={theatreSearch}
+                  onChange={(e) => setTheatreSearch(e.target.value)}
+                  placeholder="Search Chennai theatres (e.g. Sathyam, PVR, INOX, AGS, Vettri, Velachery, OMR)..."
+                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-8 pr-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+                {filteredDirectory.map((entry) => {
+                  const checked = isDirectorySelected(entry);
+                  return (
+                    <label
+                      key={entry.id}
+                      className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs cursor-pointer transition ${
+                        checked
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-white"
+                          : "border-zinc-800/80 bg-zinc-900/50 text-zinc-300 hover:border-zinc-700"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleDirectoryTheatre(entry)}
+                        className="mt-0.5 rounded border-zinc-600 bg-zinc-950 text-emerald-500"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium truncate">{entry.theatreName}</div>
+                        <div className="text-[11px] text-zinc-400 truncate">
+                          {entry.theatreLocation} • {entry.chain}
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {theatres.length > 5 && !showAllManualRows ? (
+            <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-zinc-200">
+                  {selectedCount} theatres queued for monitoring
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAllManualRows(true)}
+                  className="text-emerald-400 hover:text-emerald-300 font-medium"
+                >
+                  Expand Individual Rows / Add Manual URLs
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                {theatres
+                  .filter((t) => t.theatreName.trim())
+                  .map((t, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300"
+                    >
+                      {t.theatreName}
+                      {t.theatreLocation ? ` (${t.theatreLocation})` : ""}
+                    </span>
+                  ))}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {theatres.length > 5 && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllManualRows(false)}
+                    className="text-xs text-zinc-400 hover:text-zinc-200"
+                  >
+                    Collapse Theatre Rows
+                  </button>
+                </div>
+              )}
+              {theatres.map((theatre, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-zinc-400">
+                      Theatre #{idx + 1}
+                    </span>
+                    {theatres.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTheatres((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-rose-400 hover:text-rose-300 text-xs inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      required
+                      value={theatre.theatreName}
+                      onChange={(e) =>
+                        setTheatres((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, theatreName: e.target.value } : item
+                          )
+                        )
+                      }
+                      placeholder="e.g. PVR Sathyam"
+                      className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                    />
+                    <input
+                      type="text"
+                      value={theatre.theatreLocation}
+                      onChange={(e) =>
+                        setTheatres((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, theatreLocation: e.target.value }
+                              : item
+                          )
+                        )
+                      }
+                      placeholder="Location / Area (optional, e.g. Royapettah)"
+                      className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <div className="text-[11px] font-medium text-zinc-400 flex items-center gap-1">
+                      <Link2 className="h-3 w-3" />
+                      Optional Direct Platform URLs (recommended if movie slug is
+                      non-standard)
+                    </div>
+                    {(["DISTRICT", "TICKETNEW"] as Platform[])
+                      .filter((p) => selectedPlatforms.includes(p))
+                      .map((p) => {
+                        const val = theatre.platformUrls[p] ?? "";
+                        return (
+                          <div key={p} className="flex gap-2">
+                            <input
+                              type="url"
+                              value={val}
+                              onChange={(e) =>
+                                setTheatres((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          platformUrls: {
+                                            ...item.platformUrls,
+                                            [p]: e.target.value,
+                                          },
+                                        }
+                                      : item
+                                  )
+                                )
+                              }
+                              placeholder={`https://... (${PLATFORM_DISPLAY_NAMES[p]} movie page URL)`}
+                              className="flex-1 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                            />
+                            {val.trim() && (
+                              <button
+                                type="button"
+                                onClick={() => handleInspectUrl(p, val.trim())}
+                                className="px-3 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 text-xs font-medium shrink-0"
+                              >
+                                Validate URL
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Monitoring Settings */}

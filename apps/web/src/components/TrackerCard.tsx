@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
@@ -19,6 +20,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { formatIst, formatTargetDate } from "@/lib/utils";
 
 export function TrackerCard({ tracker }: { tracker: TrackerDto }) {
+  const [expanded, setExpanded] = useState(false);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -90,11 +92,22 @@ export function TrackerCard({ tracker }: { tracker: TrackerDto }) {
 
         {/* Theatres */}
         <div className="space-y-1">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-            Theatres ({tracker.theatres.length})
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+              Theatres ({tracker.theatres.length})
+            </span>
+            {tracker.theatres.length > 6 && (
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium"
+              >
+                {expanded ? "Collapse" : `Show all ${tracker.theatres.length}`}
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {tracker.theatres.map((th) => (
+            {(expanded ? tracker.theatres : tracker.theatres.slice(0, 6)).map((th) => (
               <span
                 key={th.id}
                 className="text-xs rounded-md bg-zinc-800/80 border border-zinc-700/60 px-2 py-1 text-zinc-200"
@@ -102,6 +115,11 @@ export function TrackerCard({ tracker }: { tracker: TrackerDto }) {
                 {th.theatreName}
               </span>
             ))}
+            {!expanded && tracker.theatres.length > 6 && (
+              <span className="text-xs rounded-md bg-zinc-800/40 border border-zinc-700/40 px-2 py-1 text-zinc-400">
+                +{tracker.theatres.length - 6} more
+              </span>
+            )}
           </div>
         </div>
 
@@ -110,26 +128,67 @@ export function TrackerCard({ tracker }: { tracker: TrackerDto }) {
           <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
             Platforms
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {tracker.platformTargets.map((pt) => (
-              <div
-                key={pt.id}
-                className="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/60 border border-zinc-800/80 px-2.5 py-1.5 text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="font-medium text-zinc-200 truncate">
-                    {PLATFORM_DISPLAY_NAMES[pt.platform]}
-                  </div>
-                  {tracker.theatres.length > 1 && pt.theatre && (
-                    <div className="text-[10px] text-zinc-500 truncate">
-                      {pt.theatre.theatreName}
+          {tracker.platformTargets.length > 8 && !expanded ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {tracker.platforms.map((pf) => {
+                const targets = tracker.platformTargets.filter(
+                  (pt) => pt.platform === pf.platform
+                );
+                const openCount = targets.filter((t) => t.lastStatus === "OPEN").length;
+                const errorCount = targets.filter((t) => t.lastStatus === "ERROR").length;
+                const summaryStatus =
+                  openCount > 0
+                    ? "OPEN"
+                    : targets.some((t) => t.lastStatus === "WAITING")
+                    ? "WAITING"
+                    : targets[0]?.lastStatus ?? "WAITING";
+                return (
+                  <div
+                    key={pf.id}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/60 border border-zinc-800/80 px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-zinc-200 truncate">
+                        {PLATFORM_DISPLAY_NAMES[pf.platform]}
+                      </div>
+                      <div className="text-[10px] text-zinc-500 truncate">
+                        {openCount > 0
+                          ? `${openCount}/${targets.length} open`
+                          : errorCount > 0
+                          ? `${errorCount}/${targets.length} errors`
+                          : `${targets.length} theatres monitored`}
+                      </div>
                     </div>
-                  )}
+                    <StatusBadge
+                      status={summaryStatus}
+                      className="text-[10px] px-2 py-0"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-60 overflow-y-auto">
+              {tracker.platformTargets.map((pt) => (
+                <div
+                  key={pt.id}
+                  className="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/60 border border-zinc-800/80 px-2.5 py-1.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium text-zinc-200 truncate">
+                      {PLATFORM_DISPLAY_NAMES[pt.platform]}
+                    </div>
+                    {tracker.theatres.length > 1 && pt.theatre && (
+                      <div className="text-[10px] text-zinc-500 truncate">
+                        {pt.theatre.theatreName}
+                      </div>
+                    )}
+                  </div>
+                  <StatusBadge status={pt.lastStatus} className="text-[10px] px-2 py-0" />
                 </div>
-                <StatusBadge status={pt.lastStatus} className="text-[10px] px-2 py-0" />
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] text-zinc-400">
