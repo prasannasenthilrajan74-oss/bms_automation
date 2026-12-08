@@ -1,4 +1,8 @@
 {
+  "framework": "vite",
+  "installCommand": "cd ../.. && npm install",
+  "buildCommand": "cd ../.. && npm run build --workspace=@showwatch/shared && npm run build --workspace=@showwatch/web",
+  "outputDirectory": "dist",
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }
   ]
