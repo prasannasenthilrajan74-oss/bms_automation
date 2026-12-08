@@ -7,7 +7,23 @@ import type {
   TrackerLifecycleStatus,
 } from "@showwatch/shared";
 
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "";
+const CONFIGURED_API_URL =
+  (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "";
+
+// On Vercel deployments, route /api/* through same-origin vercel.json rewrites
+// so HTTP-only session cookies are strictly first-party and never blocked by
+// third-party cookie restrictions in Chrome/Safari/Brave/Incognito.
+const API_BASE =
+  typeof window !== "undefined" && window.location.hostname.endsWith(".vercel.app")
+    ? ""
+    : CONFIGURED_API_URL;
+
+export function wakeBackend(): void {
+  const healthUrl = CONFIGURED_API_URL
+    ? `${CONFIGURED_API_URL}/health`
+    : "/api/health";
+  void fetch(healthUrl, { mode: "cors" }).catch(() => undefined);
+}
 
 export class ApiError extends Error {
   constructor(

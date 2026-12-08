@@ -33,7 +33,7 @@ export function createApp({ prisma, env }: AppDependencies) {
   );
 
   const allowedOrigins = env.CORS_ORIGIN.split(",")
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\/$/, ""))
     .filter(Boolean);
 
   app.use(

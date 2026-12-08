@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Lock, Ticket, AlertCircle } from "lucide-react";
-import { api, ApiError } from "@/services/api";
+import { api, ApiError, wakeBackend } from "@/services/api";
 
 export function LoginPage() {
   const [email, setEmail] = useState("");
@@ -12,17 +12,26 @@ export function LoginPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  useEffect(() => {
+    wakeBackend();
+  }, []);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
       const res = await api.auth.login(email.trim(), password);
-      queryClient.setQueryData(["auth", "me"], { owner: res.owner });
+      const verified = await api.auth.me();
+      queryClient.setQueryData(["auth", "me"], { owner: verified.owner ?? res.owner });
       navigate("/", { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
-        setError(err.message);
+        setError(
+          err.status === 401 && err.message.includes("Authentication required")
+            ? "Login succeeded but your browser blocked the session cookie. Please allow cookies for this site and try again."
+            : err.message
+        );
       } else {
         setError("Unable to reach the ShowWatch backend");
       }
