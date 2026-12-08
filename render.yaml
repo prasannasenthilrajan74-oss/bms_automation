@@ -10,7 +10,7 @@ services:
     runtime: node
     plan: free
     region: singapore
-    buildCommand: npm ci && npx prisma generate --schema=prisma/schema.prisma && npx prisma migrate deploy --schema=prisma/schema.prisma && npm run build --workspace=@showwatch/shared && npm run build --workspace=@showwatch/api
+    buildCommand: npm ci --include=dev && npx prisma generate --schema=prisma/schema.prisma && npx prisma migrate deploy --schema=prisma/schema.prisma && npm run build --workspace=@showwatch/shared && npm run build --workspace=@showwatch/api
     startCommand: npm run start --workspace=@showwatch/api
     healthCheckPath: /health
     envVars:
