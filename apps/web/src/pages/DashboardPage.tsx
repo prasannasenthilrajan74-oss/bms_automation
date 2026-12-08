@@ -107,13 +107,15 @@ export function DashboardPage() {
           title="Worker Health"
           value={
             statusData?.workerHealth.healthy
-              ? "Healthy"
+              ? statusData.workerHealth.status === "CRON_IDLE"
+                ? "Scheduled"
+                : "Healthy"
               : statusData?.workerHealth.status ?? "Offline"
           }
           subtitle={
             statusData?.workerHealth.lastHeartbeatAt
-              ? `Heartbeat ${statusData.workerHealth.heartbeatAgeSeconds ?? 0}s ago`
-              : "Start worker service"
+              ? `Last run ${statusData.workerHealth.heartbeatAgeSeconds ?? 0}s ago`
+              : "Awaiting first worker run"
           }
           icon={Activity}
           accent={

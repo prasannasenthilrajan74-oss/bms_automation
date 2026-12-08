@@ -68,8 +68,8 @@ export function createMonitoringRouter(prisma: PrismaClient) {
       const workerHealthy =
         heartbeat !== null &&
         heartbeatAgeSeconds !== null &&
-        heartbeatAgeSeconds <= 90 &&
-        heartbeat.status === "RUNNING";
+        ((heartbeat.status === "RUNNING" && heartbeatAgeSeconds <= 90) ||
+          (heartbeat.status === "CRON_IDLE" && heartbeatAgeSeconds <= 45 * 60));
 
       const platformSummary = PLATFORMS.map((platform) => {
         const targets = trackers.flatMap((t) =>
@@ -178,8 +178,8 @@ export function createMonitoringRouter(prisma: PrismaClient) {
       const healthy =
         heartbeat !== null &&
         heartbeatAgeSeconds !== null &&
-        heartbeatAgeSeconds <= 90 &&
-        heartbeat.status === "RUNNING";
+        ((heartbeat.status === "RUNNING" && heartbeatAgeSeconds <= 90) ||
+          (heartbeat.status === "CRON_IDLE" && heartbeatAgeSeconds <= 45 * 60));
 
       res.json({
         database: "ok",

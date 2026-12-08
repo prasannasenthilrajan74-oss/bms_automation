@@ -51,6 +51,9 @@ async function main() {
     notifier
   );
 
+  const runOnceMode =
+    process.argv.includes("--once") || process.env.WORKER_MODE === "once";
+
   const shutdown = async (signal: string) => {
     logWorkerInfo("worker_shutdown_signal", { signal });
     await engine.stop();
@@ -60,6 +63,12 @@ async function main() {
 
   process.on("SIGINT", () => void shutdown("SIGINT"));
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
+
+  if (runOnceMode) {
+    await engine.runOnce();
+    await prisma.$disconnect();
+    return;
+  }
 
   await engine.start();
 }

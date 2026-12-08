@@ -1,12 +1,14 @@
-# Render Blueprint for ShowWatch
-# Deploy backend API (Web Service), continuous monitoring engine (Background Worker),
-# and persistent PostgreSQL database. Frontend deploys separately to Vercel.
+# Render Blueprint for ShowWatch ($0 Free Stack)
+# - Backend API runs on Render Free Web Service (no credit card required).
+# - Database uses your free external PostgreSQL (e.g., Supabase Session Pooler URI).
+# - Monitoring runs on GitHub Actions cron (.github/workflows/monitor.yml).
+# - Frontend runs on Vercel Hobby ($0).
 
 services:
   - type: web
     name: showwatch-api
     runtime: node
-    plan: starter
+    plan: free
     region: singapore
     buildCommand: npm ci && npx prisma generate --schema=prisma/schema.prisma && npx prisma migrate deploy --schema=prisma/schema.prisma && npm run build --workspace=@showwatch/shared && npm run build --workspace=@showwatch/api
     startCommand: npm run start --workspace=@showwatch/api
@@ -17,9 +19,7 @@ services:
       - key: PORT
         value: "10000"
       - key: DATABASE_URL
-        fromDatabase:
-          name: showwatch-db
-          property: connectionString
+        sync: false # Paste your Supabase Session Pooler PostgreSQL URI (port 5432)
       - key: SESSION_SECRET
         generateValue: true
       - key: COOKIE_CROSS_SITE
@@ -35,42 +35,4 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
-        sync: false
-
-  - type: worker
-    name: showwatch-worker
-    runtime: node
-    plan: starter
-    region: singapore
-    buildCommand: npm ci && npx prisma generate --schema=prisma/schema.prisma && npm run build --workspace=@showwatch/shared && npm run build --workspace=@showwatch/worker
-    startCommand: npm run start --workspace=@showwatch/worker
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: DATABASE_URL
-        fromDatabase:
-          name: showwatch-db
-          property: connectionString
-      - key: WORKER_NAME
-        value: showwatch-render-worker
-      - key: DEFAULT_CHECK_INTERVAL_SECONDS
-        value: "120"
-      - key: WORKER_POLL_MS
-        value: "5000"
-      - key: WORKER_MAX_CONCURRENCY
-        value: "3"
-      - key: HTTP_TIMEOUT_MS
-        value: "15000"
-      - key: ALERT_EMAIL
-        sync: false
-      - key: RESEND_API_KEY
-        sync: false
-      - key: EMAIL_FROM
-        sync: false
-
-databases:
-  - name: showwatch-db
-    plan: basic-256mb
-    region: singapore
-    databaseName: showwatch
-    user: showwatch
+        value: ShowWatch <onboarding@resend.dev>

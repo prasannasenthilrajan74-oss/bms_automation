@@ -96,7 +96,11 @@ export function Layout() {
                   workerHealthy ? "text-emerald-400" : "text-amber-400"
                 )}
               >
-                {workerHealthy ? "ONLINE" : healthQuery.data?.worker.status ?? "OFFLINE"}
+                {workerHealthy
+                  ? healthQuery.data?.worker.status === "CRON_IDLE"
+                    ? "SCHEDULED"
+                    : "ONLINE"
+                  : healthQuery.data?.worker.status ?? "OFFLINE"}
               </span>
             </div>
           </div>

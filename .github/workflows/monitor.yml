@@ -1,0 +1,47 @@
+name: ShowWatch Availability Monitor
+
+on:
+  schedule:
+    # Runs every 30 minutes (~1,440 Linux min/mo, staying within GitHub Free's
+    # 2,000 min/mo limit for private repos). If your repo is public (unlimited
+    # minutes), you can change this to "*/5 * * * *" for faster checks.
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: showwatch-monitor
+  cancel-in-progress: false
+
+jobs:
+  check-availability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client and build worker
+        run: |
+          npx prisma generate --schema=prisma/schema.prisma
+          npm run build --workspace=@showwatch/shared
+          npm run build --workspace=@showwatch/worker
+
+      - name: Run monitoring pass
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM || 'ShowWatch <onboarding@resend.dev>' }}
+          WORKER_NAME: github-actions-cron
+          WORKER_MAX_CONCURRENCY: "3"
+          HTTP_TIMEOUT_MS: "15000"
+        run: npm run start:once --workspace=@showwatch/worker

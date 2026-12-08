@@ -403,4 +403,90 @@ describe("Monitoring Adapters & Matching Rules", () => {
     expect(prisma._store.notifications).toHaveLength(1);
     expect(prisma._store.trackers[0].lockedBy).toBeNull();
   });
+
+  it("processes all due trackers in one-shot --once cron mode and marks CRON_IDLE", async () => {
+    const prisma = createMockPrisma();
+    await prisma.appSettings.create({
+      data: {
+        id: "default",
+        alertEmail: "me@gmail.com",
+        emailNotificationsEnabled: true,
+      },
+    });
+
+    for (let i = 1; i <= 4; i++) {
+      const trk = await prisma.tracker.create({
+        data: {
+          movieTitle: `Movie ${i}`,
+          city: "Bengaluru",
+          targetDate: new Date("2026-12-17T00:00:00.000Z"),
+          status: "ACTIVE",
+          currentState: "WAITING",
+          checkIntervalSeconds: 120,
+          stopAfterTargetDate: true,
+          stopAfterFirstAlert: false,
+          nextCheckAt: new Date(Date.now() - 1000),
+        },
+      });
+      const th = await prisma.trackerTheatre.create({
+        data: { trackerId: trk.id, theatreName: "PVR Orion Mall", city: "Bengaluru" },
+      });
+      await prisma.trackerPlatform.create({
+        data: { trackerId: trk.id, platform: "DISTRICT", enabled: true },
+      });
+      await prisma.platformTarget.create({
+        data: {
+          trackerId: trk.id,
+          theatreId: th.id,
+          platform: "DISTRICT",
+          lastStatus: "WAITING",
+        },
+      });
+    }
+
+    const distAdapter = new DistrictAdapter({ timeoutMs: 5000, userAgent: "Test/1.0" });
+    vi.spyOn(distAdapter, "checkAvailability").mockResolvedValue({
+      platform: "DISTRICT",
+      status: "WAITING",
+      supported: true,
+      supportLevel: "SUPPORTED",
+      bookingUrl: "https://www.district.in/movies/",
+      isDeepLink: false,
+      matchedShowtimes: [],
+      evidenceReference: "waiting",
+      responseTimeMs: 10,
+    });
+
+    const notifier = new ResendNotifier(prisma, null, undefined);
+    const processor = new AvailabilityProcessor(prisma, notifier, "me@gmail.com");
+    const engine = new MonitoringEngine(
+      prisma,
+      {
+        NODE_ENV: "test",
+        WORKER_NAME: "github-actions-cron",
+        DEFAULT_CHECK_INTERVAL_SECONDS: 120,
+        WORKER_POLL_MS: 5000,
+        WORKER_MAX_CONCURRENCY: 2, // 4 trackers -> 2 batches inside runOnce()
+        HTTP_TIMEOUT_MS: 5000,
+        LOG_RETENTION_DAYS: 14,
+        SCRAPER_USER_AGENT: "Test/1.0",
+        ENABLE_PVR_PLAYWRIGHT: false,
+      },
+      {
+        BOOKMYSHOW: new BookMyShowAdapter({ timeoutMs: 5000, userAgent: "Test/1.0" }),
+        PVR_INOX: new PVRInoxAdapter({ timeoutMs: 5000, userAgent: "Test/1.0" }),
+        DISTRICT: distAdapter,
+        TICKETNEW: new TicketNewAdapter({ timeoutMs: 5000, userAgent: "Test/1.0" }),
+      },
+      new PlatformRateLimiter({ BOOKMYSHOW: 60, PVR_INOX: 60, DISTRICT: 60, TICKETNEW: 60 }),
+      processor,
+      notifier
+    );
+
+    await engine.runOnce();
+
+    expect(prisma._store.monitoringLogs).toHaveLength(4);
+    expect(prisma._store.workerHeartbeats[0].status).toBe("CRON_IDLE");
+    expect(prisma._store.trackers.every((t: any) => t.lockedBy === null)).toBe(true);
+  });
 });

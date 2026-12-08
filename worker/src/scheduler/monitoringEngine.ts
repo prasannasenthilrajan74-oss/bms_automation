@@ -109,7 +109,9 @@ export class MonitoringEngine {
     logWorkerInfo("worker_stopped", { workerName: this.env.WORKER_NAME });
   }
 
-  async updateHeartbeat(status: "RUNNING" | "STOPPED"): Promise<void> {
+  async updateHeartbeat(
+    status: "RUNNING" | "STOPPED" | "CRON_IDLE"
+  ): Promise<void> {
     const now = new Date();
     await this.prisma.workerHeartbeat.upsert({
       where: { workerName: this.env.WORKER_NAME },
@@ -125,6 +127,52 @@ export class MonitoringEngine {
         status,
         activeJobs: this.activeJobs,
       },
+    });
+  }
+
+  async runOnce(): Promise<void> {
+    logWorkerInfo("worker_once_starting", {
+      workerName: this.env.WORKER_NAME,
+    });
+
+    await this.prisma.tracker.updateMany({
+      where: { lockedBy: this.env.WORKER_NAME },
+      data: { lockedAt: null, lockedBy: null },
+    });
+
+    await this.updateHeartbeat("RUNNING");
+
+    try {
+      await this.expirePastTargetDateTrackers();
+      await this.notifier.processPendingOutbox();
+
+      let batch = 0;
+      const maxBatches = 50;
+      while (batch < maxBatches) {
+        const dueTrackers = await this.acquireDueTrackers(
+          this.env.WORKER_MAX_CONCURRENCY
+        );
+        if (dueTrackers.length === 0) break;
+
+        await Promise.allSettled(
+          dueTrackers.map((tracker) => this.processTracker(tracker.id))
+        );
+        batch++;
+      }
+
+      await this.pruneOldLogs();
+    } finally {
+      await this.prisma.tracker
+        .updateMany({
+          where: { lockedBy: this.env.WORKER_NAME },
+          data: { lockedAt: null, lockedBy: null },
+        })
+        .catch(() => undefined);
+      await this.updateHeartbeat("CRON_IDLE");
+    }
+
+    logWorkerInfo("worker_once_completed", {
+      workerName: this.env.WORKER_NAME,
     });
   }
 
