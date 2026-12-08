@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -79,6 +79,7 @@ export function AddTrackerPage() {
   ]);
   const [theatreSearch, setTheatreSearch] = useState("");
   const [showAllManualRows, setShowAllManualRows] = useState(false);
+  const settingsAppliedRef = useRef(false);
   const [selectedPlatforms, setSelectedPlatforms] = useState<Platform[]>([
     "DISTRICT",
     "TICKETNEW",
@@ -96,7 +97,8 @@ export function AddTrackerPage() {
   >([]);
 
   useEffect(() => {
-    if (!isEditing && settingsQuery.data?.settings) {
+    if (!isEditing && settingsQuery.data?.settings && !settingsAppliedRef.current) {
+      settingsAppliedRef.current = true;
       const s = settingsQuery.data.settings;
       setCity(s.defaultCity);
       setCheckIntervalSeconds(s.defaultIntervalSeconds);
@@ -418,6 +420,22 @@ export function AddTrackerPage() {
                   <option key={c} value={c} />
                 ))}
               </datalist>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {["Chennai", "Bengaluru", "Mumbai", "Hyderabad"].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setCity(preset)}
+                    className={`px-2 py-0.5 rounded text-[11px] border transition ${
+                      city.trim().toLowerCase() === preset.toLowerCase()
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                        : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -580,6 +598,21 @@ export function AddTrackerPage() {
               Add Custom Theatre
             </button>
           </div>
+
+          {knownTheatres.length === 0 && (
+            <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-zinc-400">
+              <span>
+                No built-in theatre directory for &ldquo;{city || "this city"}&rdquo;. You can enter theatres manually below or switch to Chennai.
+              </span>
+              <button
+                type="button"
+                onClick={() => setCity("Chennai")}
+                className="px-2.5 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-medium shrink-0"
+              >
+                Load Chennai (54)
+              </button>
+            </div>
+          )}
 
           {knownTheatres.length > 0 && (
             <div className="rounded-xl border border-emerald-500/20 bg-zinc-950/70 p-4 space-y-3">
