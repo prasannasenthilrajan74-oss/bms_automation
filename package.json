@@ -1,0 +1,37 @@
+{
+  "name": "showwatch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ShowWatch — Private Multi-Platform Movie Ticket Availability Tracker",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "worker"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@showwatch/api",
+    "dev:worker": "npm run dev --workspace=@showwatch/worker",
+    "dev:web": "npm run dev --workspace=@showwatch/web",
+    "build": "npm run build --workspace=@showwatch/shared && npm run build --workspace=@showwatch/api && npm run build --workspace=@showwatch/worker && npm run build --workspace=@showwatch/web",
+    "typecheck": "npm run typecheck --workspace=@showwatch/shared && npm run typecheck --workspace=@showwatch/api && npm run typecheck --workspace=@showwatch/worker && npm run typecheck --workspace=@showwatch/web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prisma:generate": "prisma generate --schema=prisma/schema.prisma",
+    "prisma:validate": "prisma validate --schema=prisma/schema.prisma",
+    "prisma:migrate:dev": "prisma migrate dev --schema=prisma/schema.prisma",
+    "prisma:migrate:deploy": "prisma migrate deploy --schema=prisma/schema.prisma",
+    "owner:init": "npm run owner:init --workspace=@showwatch/api"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/supertest": "^7.2.1",
+    "prisma": "^6.5.0",
+    "supertest": "^7.3.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

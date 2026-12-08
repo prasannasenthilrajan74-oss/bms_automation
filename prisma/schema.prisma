@@ -1,0 +1,232 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Platform {
+  BOOKMYSHOW
+  PVR_INOX
+  DISTRICT
+  TICKETNEW
+}
+
+enum TrackerLifecycleStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  EXPIRED
+}
+
+enum MonitoringStatus {
+  WAITING
+  OPEN
+  UNKNOWN
+  ERROR
+  PAUSED
+  UNSUPPORTED
+}
+
+enum MappingStatus {
+  VERIFIED
+  UNVERIFIED
+  MANUAL_URL
+  UNSUPPORTED
+  INVALID
+}
+
+enum AvailabilityProcessingState {
+  OPEN
+  EMAIL_PENDING
+  EMAIL_SENT
+  EMAIL_FAILED
+  EMAIL_SKIPPED
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model Owner {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  sessions     Session[]
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique
+  ownerId    String
+  owner      Owner    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  @@index([ownerId])
+  @@index([expiresAt])
+}
+
+model AppSettings {
+  id                         String   @id @default("default")
+  alertEmail                 String
+  defaultCity                String   @default("Bengaluru")
+  defaultIntervalSeconds     Int      @default(120)
+  emailNotificationsEnabled  Boolean  @default(true)
+  stopAfterFirstAlertDefault Boolean  @default(false)
+  stopAfterTargetDateDefault Boolean  @default(true)
+  logRetentionDays           Int      @default(14)
+  updatedAt                  DateTime @updatedAt
+}
+
+model Tracker {
+  id                   String                 @id @default(cuid())
+  movieTitle           String
+  city                 String
+  language             String?
+  format               String?
+  targetDate           DateTime               @db.Date
+  dateRangeStart       DateTime?              @db.Date
+  dateRangeEnd         DateTime?              @db.Date
+  status               TrackerLifecycleStatus @default(ACTIVE)
+  currentState         MonitoringStatus       @default(WAITING)
+  checkIntervalSeconds Int                    @default(120)
+  stopAfterTargetDate  Boolean                @default(true)
+  stopAfterFirstAlert  Boolean                @default(false)
+  lastCheckedAt        DateTime?
+  nextCheckAt          DateTime?              @default(now())
+  lockedAt             DateTime?
+  lockedBy             String?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  theatres           TrackerTheatre[]
+  platforms          TrackerPlatform[]
+  platformTargets    PlatformTarget[]
+  monitoringLogs     MonitoringLog[]
+  availabilityEvents AvailabilityEvent[]
+
+  @@index([status, nextCheckAt])
+  @@index([targetDate])
+}
+
+model TrackerTheatre {
+  id              String  @id @default(cuid())
+  trackerId       String
+  tracker         Tracker @relation(fields: [trackerId], references: [id], onDelete: Cascade)
+  theatreName     String
+  theatreLocation String?
+  city            String
+
+  platformTargets    PlatformTarget[]
+  monitoringLogs     MonitoringLog[]
+  availabilityEvents AvailabilityEvent[]
+
+  @@index([trackerId])
+}
+
+model TrackerPlatform {
+  id        String   @id @default(cuid())
+  trackerId String
+  tracker   Tracker  @relation(fields: [trackerId], references: [id], onDelete: Cascade)
+  platform  Platform
+  enabled   Boolean  @default(true)
+
+  @@unique([trackerId, platform])
+  @@index([trackerId])
+}
+
+model PlatformTarget {
+  id                  String           @id @default(cuid())
+  trackerId           String
+  tracker             Tracker          @relation(fields: [trackerId], references: [id], onDelete: Cascade)
+  theatreId           String
+  theatre             TrackerTheatre   @relation(fields: [theatreId], references: [id], onDelete: Cascade)
+  platform            Platform
+  platformMovieId     String?
+  platformTheatreId   String?
+  verifiedBookingUrl  String?
+  mappingStatus       MappingStatus    @default(UNVERIFIED)
+  lastStatus          MonitoringStatus @default(WAITING)
+  lastCheckedAt       DateTime?
+  consecutiveFailures Int              @default(0)
+  backoffUntil        DateTime?
+
+  @@unique([trackerId, theatreId, platform])
+  @@index([trackerId, platform])
+}
+
+model MonitoringLog {
+  id                String           @id @default(cuid())
+  trackerId         String
+  tracker           Tracker          @relation(fields: [trackerId], references: [id], onDelete: Cascade)
+  platform          Platform
+  theatreId         String
+  theatre           TrackerTheatre   @relation(fields: [theatreId], references: [id], onDelete: Cascade)
+  checkedAt         DateTime         @default(now())
+  status            MonitoringStatus
+  responseTimeMs    Int
+  errorMessage      String?
+  evidenceReference String?
+
+  @@index([trackerId, checkedAt(sort: Desc)])
+  @@index([platform, checkedAt(sort: Desc)])
+  @@index([checkedAt(sort: Desc)])
+}
+
+model AvailabilityEvent {
+  id              String                      @id @default(cuid())
+  trackerId       String
+  tracker         Tracker                     @relation(fields: [trackerId], references: [id], onDelete: Cascade)
+  platform        Platform
+  theatreId       String
+  theatre         TrackerTheatre              @relation(fields: [theatreId], references: [id], onDelete: Cascade)
+  targetDate      DateTime                    @db.Date
+  previousStatus  MonitoringStatus
+  newStatus       MonitoringStatus
+  detectedAt      DateTime                    @default(now())
+  bookingUrl      String
+  eventKey        String                      @unique
+  processingState AvailabilityProcessingState @default(OPEN)
+
+  notification Notification?
+
+  @@index([trackerId, detectedAt(sort: Desc)])
+  @@index([detectedAt(sort: Desc)])
+}
+
+model Notification {
+  id                  String                     @id @default(cuid())
+  availabilityEventId String                     @unique
+  availabilityEvent   AvailabilityEvent          @relation(fields: [availabilityEventId], references: [id], onDelete: Cascade)
+  recipientEmail      String
+  subject             String
+  deliveryStatus      NotificationDeliveryStatus @default(PENDING)
+  providerMessageId   String?
+  attemptCount        Int                        @default(0)
+  lastError           String?
+  nextRetryAt         DateTime?
+  sentAt              DateTime?
+  createdAt           DateTime                   @default(now())
+
+  @@index([deliveryStatus, nextRetryAt])
+  @@index([createdAt(sort: Desc)])
+}
+
+model WorkerHeartbeat {
+  id              String   @id @default(cuid())
+  workerName      String   @unique
+  lastHeartbeatAt DateTime @default(now())
+  status          String
+  startedAt       DateTime @default(now())
+  activeJobs      Int      @default(0)
+  metadata        Json?
+}
